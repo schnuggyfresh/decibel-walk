@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DECIBEL WALK // Acoustic Field Analysis</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;600;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg-primary: #0a0e17;
+    --bg-secondary: #111827;
+    --bg-card: #1a1f2e;
+    --border: #1e2a3a;
+    --text-primary: #e2e8f0;
+    --text-secondary: #64748b;
+    --text-dim: #475569;
+    --accent-cyan: #06b6d4;
+    --accent-blue: #3b82f6;
+    --accent-green: #10b981;
+    --accent-yellow: #f59e0b;
+    --accent-orange: #f97316;
+    --accent-red: #ef4444;
+    --glow-cyan: rgba(6, 182, 212, 0.4);
+  }
+
+  body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Inter', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  .top-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 48px;
+    background: rgba(10, 14, 23, 0.95);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    z-index: 1000;
+    backdrop-filter: blur(12px);
+  }
+
+  .top-bar .logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700; font-size: 14px;
+    letter-spacing: 2px;
+    color: var(--accent-cyan);
+    text-transform: uppercase;
+  }
+  .top-bar .logo span { color: var(--text-dim); font-weight: 300; }
+
+  .top-bar .status {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--text-secondary);
+  }
+
+  .status-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent-green);
+    box-shadow: 0 0 8px var(--accent-green);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  #map { position: fixed; top: 48px; left: 0; right: 0; bottom: 0; z-index: 1; }
+
+  .leaflet-control-zoom a {
+    background: var(--bg-card) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+  }
+  .leaflet-control-zoom a:hover { background: var(--bg-secondary) !important; }
+  .leaflet-control-attribution {
+    background: rgba(10,14,23,0.8) !important;
+    color: var(--text-dim) !important; font-size: 9px !important;
+  }
+  .leaflet-control-attribution a { color: var(--text-secondary) !important; }
+
+  .side-panel {
+    position: fixed; top: 48px; right: 0;
+    width: 380px; bottom: 0;
+    background: rgba(10,14,23,0.92);
+    border-left: 1px solid var(--border);
+    z-index: 500;
+    backdrop-filter: blur(16px);
+    overflow-y: auto; padding: 20px;
+  }
+
+  .panel-section { margin-bottom: 24px; }
+
+  .panel-header {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; font-weight: 500;
+    letter-spacing: 2px; color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 12px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px;
+    position: relative; overflow: hidden;
+  }
+  .stat-card::before {
+    content: ''; position: absolute;
+    top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent-cyan), transparent);
+  }
+  .stat-card.highlight::before {
+    background: linear-gradient(90deg, var(--accent-orange), transparent);
+  }
+
+  .stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; letter-spacing: 1.5px;
+    color: var(--text-dim); text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .stat-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 24px; font-weight: 700;
+    color: var(--text-primary);
+  }
+  .stat-unit { font-size: 12px; font-weight: 300; color: var(--text-secondary); margin-left: 2px; }
+
+  .reading-list { display: flex; flex-direction: column; gap: 8px; }
+
+  .reading-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+    display: flex; align-items: center; gap: 12px;
+    cursor: pointer; transition: all 0.2s ease;
+  }
+  .reading-item:hover, .reading-item.active {
+    border-color: var(--accent-cyan);
+    background: rgba(6,182,212,0.05);
+    box-shadow: 0 0 20px rgba(6,182,212,0.1);
+  }
+
+  .reading-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  .reading-info { flex: 1; min-width: 0; }
+  .reading-label { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
+  .reading-meta { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-secondary); }
+  .reading-comparison {
+    font-size: 10px; color: var(--accent-cyan); margin-top: 2px;
+    font-style: italic;
+  }
+
+  .reading-db {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px; font-weight: 700; flex-shrink: 0;
+  }
+  .reading-db-unit { font-size: 10px; font-weight: 300; color: var(--text-secondary); }
+
+  .legend { display: flex; flex-direction: column; gap: 6px; }
+  .legend-item { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-secondary); }
+  .legend-bar { width: 24px; height: 8px; border-radius: 4px; }
+
+  .db-marker { position: relative; }
+  .db-marker-inner {
+    width: 32px; height: 32px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; font-weight: 700; color: white;
+    border: 2px solid rgba(255,255,255,0.3);
+    position: relative; z-index: 2; cursor: pointer;
+    transition: transform 0.2s ease;
+  }
+  .db-marker-inner:hover { transform: scale(1.3); }
+  .db-marker-pulse {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    width: 32px; height: 32px; border-radius: 50%;
+    z-index: 1; animation: marker-pulse 3s ease-out infinite;
+  }
+  @keyframes marker-pulse { 0%{width:32px;height:32px;opacity:0.6} 100%{width:80px;height:80px;opacity:0} }
+
+  .leaflet-popup-content-wrapper {
+    background: var(--bg-card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5) !important;
+    color: var(--text-primary) !important;
+  }
+  .leaflet-popup-tip { background: var(--bg-card) !important; border: 1px solid var(--border) !important; }
+  .leaflet-popup-close-button { color: var(--text-secondary) !important; }
+  .leaflet-popup-content { margin: 12px 16px !important; }
+
+  .popup-content { font-family: 'Inter', sans-serif; }
+  .popup-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 1.5px;
+    color: var(--text-dim); text-transform: uppercase; margin-bottom: 8px;
+  }
+  .popup-db { font-family: 'JetBrains Mono', monospace; font-size: 32px; font-weight: 700; margin-bottom: 4px; }
+  .popup-db-unit { font-size: 14px; font-weight: 300; color: var(--text-secondary); }
+  .popup-detail { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+  .popup-comparison {
+    font-size: 11px; color: var(--accent-cyan); margin-top: 6px;
+    padding: 6px 8px; background: rgba(6,182,212,0.08);
+    border-radius: 4px; border-left: 2px solid var(--accent-cyan);
+  }
+  .popup-bar { height: 4px; border-radius: 2px; background: var(--bg-secondary); margin-top: 10px; overflow: hidden; }
+  .popup-bar-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+  .noise-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; font-weight: 500; letter-spacing: 1px;
+    text-transform: uppercase; margin-top: 8px;
+  }
+  .popup-photo {
+    width: 100%; max-height: 160px; object-fit: cover;
+    border-radius: 6px; margin-top: 10px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+
+  .grid-overlay {
+    position: fixed; top: 48px; left: 0; right: 380px; bottom: 0;
+    pointer-events: none; z-index: 400;
+    background-image:
+      linear-gradient(rgba(6,182,212,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(6,182,212,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .corner-deco { position: fixed; z-index: 450; pointer-events: none; }
+  .corner-deco.top-left { top: 58px; left: 10px; width: 30px; height: 30px; border-top: 2px solid var(--accent-cyan); border-left: 2px solid var(--accent-cyan); opacity: 0.4; }
+  .corner-deco.bottom-left { bottom: 10px; left: 10px; width: 30px; height: 30px; border-bottom: 2px solid var(--accent-cyan); border-left: 2px solid var(--accent-cyan); opacity: 0.4; }
+
+  .walk-meta { display: flex; gap: 16px; margin-top: 8px; flex-wrap: wrap; }
+  .walk-meta-item { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-secondary); }
+  .walk-meta-item strong { color: var(--text-primary); font-weight: 600; }
+
+  .waveform { display: flex; align-items: center; gap: 2px; height: 24px; margin-top: 12px; }
+  .waveform-bar {
+    width: 3px; border-radius: 1.5px;
+    background: var(--accent-cyan); opacity: 0.6;
+    animation: wave 1.5s ease-in-out infinite;
+  }
+  @keyframes wave { 0%,100%{height:4px} 50%{height:20px} }
+
+  /* Share button */
+  .share-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; padding: 12px;
+    background: linear-gradient(135deg, rgba(6,182,212,0.15), rgba(59,130,246,0.15));
+    border: 1px solid var(--accent-cyan);
+    border-radius: 8px; color: var(--accent-cyan);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase;
+    cursor: pointer; transition: all 0.2s ease;
+  }
+  .share-btn:hover {
+    background: linear-gradient(135deg, rgba(6,182,212,0.25), rgba(59,130,246,0.25));
+    box-shadow: 0 0 20px rgba(6,182,212,0.2);
+  }
+  .share-btn + .share-btn { margin-top: 8px; }
+
+  /* Edit mode toggle */
+  .edit-toggle {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--text-secondary);
+    cursor: pointer; transition: all 0.2s;
+    user-select: none;
+  }
+  .edit-toggle.active {
+    border-color: var(--accent-yellow);
+    color: var(--accent-yellow);
+    background: rgba(245,158,11,0.08);
+  }
+  .edit-toggle .toggle-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text-dim); transition: all 0.2s;
+  }
+  .edit-toggle.active .toggle-dot {
+    background: var(--accent-yellow);
+    box-shadow: 0 0 8px var(--accent-yellow);
+  }
+
+  .coord-display {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px; color: var(--text-dim);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px; padding: 10px;
+    white-space: pre-wrap; line-height: 1.8;
+    margin-top: 8px; display: none;
+  }
+  .coord-display.visible { display: block; }
+
+  /* Photo lightbox */
+  .lightbox {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.9);
+    z-index: 2000; display: none;
+    align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .lightbox.active { display: flex; }
+  .lightbox img {
+    max-width: 90vw; max-height: 90vh;
+    border-radius: 8px; border: 1px solid var(--border);
+  }
+
+  @media (max-width: 768px) {
+    .side-panel { width: 100%; top: auto; bottom: 0; height: 45vh; border-left: none; border-top: 1px solid var(--border); }
+    .grid-overlay { right: 0; bottom: 45vh; }
+    .top-bar .status { font-size: 9px; gap: 8px; }
+  }
+
+  .side-panel::-webkit-scrollbar { width: 4px; }
+  .side-panel::-webkit-scrollbar-track { background: transparent; }
+  .side-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="logo">DECIBEL WALK <span>// Acoustic Field Analysis</span></div>
+  <div class="status">
+    <span>WOODSIDE, CA</span>
+    <span>2026.01.29</span>
+    <span>11:48–12:02 PST</span>
+    <div class="status-dot"></div>
+  </div>
+</div>
+
+<div class="grid-overlay"></div>
+<div class="corner-deco top-left"></div>
+<div class="corner-deco bottom-left"></div>
+
+<div id="map"></div>
+
+<!-- Photo lightbox -->
+<div class="lightbox" id="lightbox" onclick="this.classList.remove('active')">
+  <img id="lightbox-img" src="" />
+</div>
+
+<div class="side-panel">
+  <!-- Summary stats -->
+  <div class="panel-section">
+    <div class="panel-header">Session Overview</div>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Avg dB</div>
+        <div class="stat-value">48.2<span class="stat-unit">dB</span></div>
+      </div>
+      <div class="stat-card highlight">
+        <div class="stat-label">Peak</div>
+        <div class="stat-value">59.1<span class="stat-unit">dB</span></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Min</div>
+        <div class="stat-value">40.8<span class="stat-unit">dB</span></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Readings</div>
+        <div class="stat-value">6</div>
+      </div>
+    </div>
+    <div class="walk-meta">
+      <div class="walk-meta-item">Duration: <strong>14 min</strong></div>
+      <div class="walk-meta-item">Route: <strong>Jane Dr → Preserve → Otis Ave</strong></div>
+    </div>
+    <div class="waveform" id="waveform"></div>
+  </div>
+
+  <!-- Readings list -->
+  <div class="panel-section">
+    <div class="panel-header">Field Readings</div>
+    <div class="reading-list" id="reading-list"></div>
+  </div>
+
+  <!-- Edit Mode -->
+  <div class="panel-section">
+    <div class="panel-header">📍 Calibration</div>
+    <div class="edit-toggle" id="edit-toggle" onclick="toggleEdit()">
+      <div class="toggle-dot"></div>
+      <span>Drag-to-Reposition Mode</span>
+    </div>
+    <button class="share-btn" style="margin-top:8px;background:rgba(245,158,11,0.15);border-color:var(--accent-yellow);color:var(--accent-yellow);" onclick="copyCoords()">📋 Copy Coordinates to Clipboard</button>
+    <div class="coord-display visible" id="coord-export" style="display:block;margin-top:8px;"></div>
+  </div>
+
+  <!-- Export -->
+  <div class="panel-section">
+    <div class="panel-header">Export</div>
+    <button class="share-btn" onclick="exportScreenshot()">📸 Capture as Image</button>
+    <button class="share-btn" onclick="exportPDF()">📄 Export PDF Report</button>
+    <button class="share-btn" onclick="shareLink()">🔗 Copy Share Link</button>
+  </div>
+
+  <!-- Legend -->
+  <div class="panel-section">
+    <div class="panel-header">Noise Classification</div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-bar" style="background:#10b981;"></div><span>&lt; 45 dB — Very Quiet (library, rustling leaves)</span></div>
+      <div class="legend-item"><div class="legend-bar" style="background:#06b6d4;"></div><span>45–55 dB — Quiet (suburban, birdsong)</span></div>
+      <div class="legend-item"><div class="legend-bar" style="background:#f59e0b;"></div><span>55–65 dB — Moderate (conversation, light traffic)</span></div>
+      <div class="legend-item"><div class="legend-bar" style="background:#f97316;"></div><span>65–75 dB — Loud (busy traffic, vacuum)</span></div>
+      <div class="legend-item"><div class="legend-bar" style="background:#ef4444;"></div><span>&gt; 75 dB — Very Loud (lawn mower, highway)</span></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+// ============================================
+// DATA — Timestamps verified from screenshots
+// Photos sent in chronological order matching walk sequence
+// ============================================
+const readings = [
+  {
+    id: 1, time: "11:48",
+    lat: 37.43951, lng: -122.24982,
+    db: 59.1, dbSource: "Instantaneous",
+    laeq: 57.9, instantaneous: 59.1, lmax: 59.3, lcpeak: 79.6,
+    runTime: "00:00:11",
+    label: "Point 1 — Jane Dr at Freeway",
+    note: "Near Jane Dr / Junipero Serra",
+    photo: "photos/reading1.jpg",
+    comparison: "Like a quiet office or moderate rainfall"
+  },
+  {
+    id: 2, time: "11:53",
+    lat: 37.43989, lng: -122.25062,
+    db: 40.8, dbSource: "Instantaneous",
+    laeq: 53.7, instantaneous: 40.8, lmax: 58.8, lcpeak: 80.4,
+    runTime: "00:00:20",
+    label: "Point 2 — Trail Entrance",
+    note: "Entering Joan Olsen Preserve",
+    photo: "photos/reading2.jpg",
+    comparison: "Quieter than a whisper at 5 feet"
+  },
+  {
+    id: 3, time: "11:57",
+    lat: 37.43786, lng: -122.25264,
+    db: 44.6, dbSource: "Instantaneous",
+    laeq: 53.7, instantaneous: 44.6, lmax: 58.8, lcpeak: 80.4,
+    runTime: "00:00:20",
+    label: "Point 3 — Mid-Trail",
+    note: "Joan Olsen Nature Preserve",
+    photo: "photos/reading3.jpg",
+    comparison: "Like a quiet library or birdsong"
+  },
+  {
+    id: 4, time: "12:00",
+    lat: 37.43684, lng: -122.25391,
+    db: 46.8, dbSource: "Instantaneous",
+    laeq: 53.7, instantaneous: 46.8, lmax: 58.8, lcpeak: 80.4,
+    runTime: "00:00:20",
+    label: "Point 4 — 163 Otis Driveway",
+    note: "163 Otis Ave driveway",
+    photo: "photos/reading4.jpg",
+    comparison: "Quiet residential street"
+  },
+  {
+    id: 5, time: "12:00",
+    lat: 37.43688, lng: -122.25402,
+    db: 47.8, dbSource: "Instantaneous",
+    laeq: 53.7, instantaneous: 47.8, lmax: 58.8, lcpeak: 80.4,
+    runTime: "00:00:20",
+    label: "Point 5 — 163 Otis Front Door",
+    note: "163 Otis Ave front door",
+    photo: "photos/reading5.jpg",
+    comparison: "Typical quiet suburban home"
+  },
+  {
+    id: 6, time: "12:02",
+    lat: 37.43700, lng: -122.25386,
+    db: 50.1, dbSource: "LAeq (avg)",
+    laeq: 50.1, instantaneous: 53.3, lmax: 53.9, lcpeak: 77.3,
+    runTime: "00:00:31",
+    label: "Point 6 — Vacant Lot (End)",
+    note: "Vacant lot next to 163 Otis Ave",
+    photo: "photos/reading6.jpg",
+    comparison: "Peaceful open space, mostly nature sounds"
+  }
+];
+
+let editMode = false;
+
+// Load saved positions from localStorage
+const saved = localStorage.getItem('db-walk-positions');
+if (saved) {
+  try {
+    const positions = JSON.parse(saved);
+    positions.forEach((pos, i) => {
+      if (readings[i]) {
+        readings[i].lat = pos.lat;
+        readings[i].lng = pos.lng;
+      }
+    });
+    console.log('Loaded saved positions from localStorage');
+  } catch(e) { console.warn('Failed to load positions', e); }
+}
+
+function savePositions() {
+  const positions = readings.map(r => ({ id: r.id, lat: r.lat, lng: r.lng }));
+  localStorage.setItem('db-walk-positions', JSON.stringify(positions));
+}
+
+function copyCoords() {
+  const text = readings.map(r =>
+    `${r.id}: ${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}`
+  ).join('\n');
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(() => {
+      alert('Coordinates copied! Paste them to Boombot.');
+    }).catch(() => {
+      prompt('Copy these coordinates:', text);
+    });
+  } else {
+    prompt('Copy these coordinates:', text);
+  }
+}
+
+function getColor(db) {
+  if (db < 45) return '#10b981';
+  if (db < 55) return '#06b6d4';
+  if (db < 65) return '#f59e0b';
+  if (db < 75) return '#f97316';
+  return '#ef4444';
+}
+
+function getCategory(db) {
+  if (db < 45) return { label: 'VERY QUIET', color: '#10b981' };
+  if (db < 55) return { label: 'QUIET', color: '#06b6d4' };
+  if (db < 65) return { label: 'MODERATE', color: '#f59e0b' };
+  if (db < 75) return { label: 'LOUD', color: '#f97316' };
+  return { label: 'VERY LOUD', color: '#ef4444' };
+}
+
+function openLightbox(src) {
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('active');
+}
+
+// Map
+const map = L.map('map', { zoomControl: true }).setView([37.4375, -122.2570], 16);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OSM &copy; CARTO',
+  subdomains: 'abcd', maxZoom: 20
+}).addTo(map);
+
+// Route line
+const routeCoords = readings.map(r => [r.lat, r.lng]);
+const routeLine = L.polyline(routeCoords, {
+  color: '#06b6d4', weight: 2, opacity: 0.4,
+  dashArray: '8, 8', smoothFactor: 1.5
+}).addTo(map);
+
+const glowLine = L.polyline(routeCoords, {
+  color: '#06b6d4', weight: 4, opacity: 0.15, smoothFactor: 1.5
+}).addTo(map);
+
+// Heatmap layer
+const heatData = readings.map(r => [r.lat, r.lng, r.db / 80]);
+const heatLayer = L.heatLayer(heatData, {
+  radius: 40,
+  blur: 30,
+  maxZoom: 18,
+  max: 1.0,
+  gradient: {
+    0.0: '#10b981',
+    0.4: '#06b6d4',
+    0.6: '#f59e0b',
+    0.8: '#f97316',
+    1.0: '#ef4444'
+  }
+}).addTo(map);
+
+// Markers
+const markers = [];
+readings.forEach((r, i) => {
+  const color = getColor(r.db);
+  const cat = getCategory(r.db);
+
+  const markerHtml = `
+    <div class="db-marker">
+      <div class="db-marker-pulse" style="background:${color};"></div>
+      <div class="db-marker-inner" style="background:${color};box-shadow:0 0 20px ${color}80;">
+        ${Math.round(r.db)}
+      </div>
+    </div>`;
+
+  const icon = L.divIcon({
+    html: markerHtml, className: '',
+    iconSize: [32,32], iconAnchor: [16,16], popupAnchor: [0,-20]
+  });
+
+  const marker = L.marker([r.lat, r.lng], { icon, draggable: false }).addTo(map);
+
+  function makePopup(lat, lng) {
+    return `
+      <div class="popup-content">
+        <div class="popup-title">Reading ${r.id} — ${r.time} PST</div>
+        <div class="popup-db" style="color:${color};">${r.db}<span class="popup-db-unit"> dB (${r.dbSource})</span></div>
+        <div class="popup-detail">LAeq: ${r.laeq} dB · Instantaneous: ${r.instantaneous} dB(A)</div>
+        <div class="popup-detail">Max: ${r.lmax} dB · Peak: ${r.lcpeak} dB</div>
+        <div class="popup-detail">Sample: ${r.runTime}</div>
+        <div class="popup-comparison">💡 ${r.comparison}</div>
+        <div class="popup-bar"><div class="popup-bar-fill" style="width:${(r.db/80)*100}%;background:${color};"></div></div>
+        <div class="noise-badge" style="background:${color}20;color:${color};border:1px solid ${color}40;">${cat.label}</div>
+        <img class="popup-photo" src="${r.photo}" alt="Reading ${r.id}" onclick="openLightbox('${r.photo}')" />
+      </div>`;
+  }
+
+  marker.bindPopup(makePopup(r.lat, r.lng), { maxWidth: 300, className: 'custom-popup' });
+
+  marker.on('dragend', function(e) {
+    const pos = e.target.getLatLng();
+    r.lat = pos.lat; r.lng = pos.lng;
+    marker.setPopupContent(makePopup(pos.lat, pos.lng));
+    updateRoute();
+    updateCoordDisplay();
+    updateHeatmap();
+    savePositions();
+  });
+
+  markers.push(marker);
+});
+
+map.fitBounds(routeLine.getBounds().pad(0.3));
+
+function updateRoute() {
+  const coords = readings.map(r => [r.lat, r.lng]);
+  routeLine.setLatLngs(coords);
+  glowLine.setLatLngs(coords);
+}
+
+function updateHeatmap() {
+  const data = readings.map(r => [r.lat, r.lng, r.db / 80]);
+  heatLayer.setLatLngs(data);
+}
+
+function updateCoordDisplay() {
+  const el = document.getElementById('coord-export');
+  el.textContent = readings.map(r =>
+    `#${r.id} (${r.time}): ${r.lat.toFixed(5)}, ${r.lng.toFixed(5)} → ${r.db} dB`
+  ).join('\n');
+}
+
+function toggleEdit() {
+  editMode = !editMode;
+  const toggle = document.getElementById('edit-toggle');
+  const coordEl = document.getElementById('coord-export');
+  toggle.classList.toggle('active', editMode);
+  // coord display always visible now
+  markers.forEach(m => {
+    if (editMode) { m.dragging.enable(); }
+    else { m.dragging.disable(); }
+  });
+  if (editMode) updateCoordDisplay();
+}
+
+// Build reading list
+const listEl = document.getElementById('reading-list');
+readings.forEach((r, i) => {
+  const color = getColor(r.db);
+  const item = document.createElement('div');
+  item.className = 'reading-item';
+  item.innerHTML = `
+    <div class="reading-dot" style="background:${color};box-shadow:0 0 8px ${color};"></div>
+    <div class="reading-info">
+      <div class="reading-label">${r.label}</div>
+      <div class="reading-meta">${r.time} PST · ${r.note}</div>
+      <div class="reading-comparison">💡 ${r.comparison}</div>
+    </div>
+    <div class="reading-db" style="color:${color};">${r.db}<span class="reading-db-unit"> dB</span></div>`;
+
+  item.addEventListener('click', () => {
+    map.flyTo([r.lat, r.lng], 17, { duration: 0.8 });
+    markers[i].openPopup();
+    document.querySelectorAll('.reading-item').forEach(el => el.classList.remove('active'));
+    item.classList.add('active');
+  });
+  listEl.appendChild(item);
+});
+
+// Waveform
+const waveformEl = document.getElementById('waveform');
+for (let i = 0; i < 40; i++) {
+  const bar = document.createElement('div');
+  bar.className = 'waveform-bar';
+  bar.style.animationDelay = `${i * 0.08}s`;
+  bar.style.height = (4 + Math.random() * 16) + 'px';
+  waveformEl.appendChild(bar);
+}
+
+// Export functions
+function exportScreenshot() {
+  // Hide side panel, capture the map area
+  const panel = document.querySelector('.side-panel');
+  panel.style.display = 'none';
+  document.querySelector('.grid-overlay').style.right = '0';
+  
+  html2canvas(document.body, {
+    backgroundColor: '#0a0e17',
+    scale: 2,
+    useCORS: true,
+    logging: false
+  }).then(canvas => {
+    panel.style.display = '';
+    document.querySelector('.grid-overlay').style.right = '380px';
+    const link = document.createElement('a');
+    link.download = 'decibel-walk-2026-01-29.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }).catch(() => {
+    panel.style.display = '';
+    document.querySelector('.grid-overlay').style.right = '380px';
+    alert('Screenshot capture requires opening in a full browser.');
+  });
+}
+
+function exportPDF() {
+  // Generate a printable view
+  const w = window.open('', '_blank');
+  const html = `<!DOCTYPE html><html><head><title>Decibel Walk Report</title>
+  <style>
+    body{font-family:system-ui;padding:40px;background:#fff;color:#111;max-width:800px;margin:0 auto}
+    h1{font-size:24px;color:#0a0e17;border-bottom:2px solid #06b6d4;padding-bottom:8px}
+    h2{font-size:16px;color:#475569;margin-top:24px}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+    .stat{background:#f1f5f9;border-radius:8px;padding:12px;text-align:center}
+    .stat-val{font-size:24px;font-weight:700;color:#0a0e17}
+    .stat-lbl{font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:1px}
+    table{width:100%;border-collapse:collapse;margin:16px 0}
+    th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e2e8f0;font-size:13px}
+    th{background:#f1f5f9;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:#475569}
+    .db-badge{display:inline-block;padding:2px 8px;border-radius:12px;font-weight:600;font-size:12px;color:white}
+    .footer{margin-top:32px;font-size:11px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px}
+  </style></head><body>
+  <h1>🔊 Decibel Walk — Acoustic Field Report</h1>
+  <p><strong>Date:</strong> January 29, 2026 · <strong>Time:</strong> 11:48–12:02 PST · <strong>Location:</strong> Woodside, CA</p>
+  <p><strong>Route:</strong> Jane Dr → Joan Olsen Nature Preserve → 163 Otis Ave</p>
+  
+  <div class="stats">
+    <div class="stat"><div class="stat-val">48.2</div><div class="stat-lbl">Avg dB</div></div>
+    <div class="stat"><div class="stat-val">59.1</div><div class="stat-lbl">Peak dB</div></div>
+    <div class="stat"><div class="stat-val">40.8</div><div class="stat-lbl">Min dB</div></div>
+    <div class="stat"><div class="stat-val">6</div><div class="stat-lbl">Readings</div></div>
+  </div>
+
+  <h2>Readings</h2>
+  <table>
+    <tr><th>#</th><th>Time</th><th>Location</th><th>dB</th><th>Source</th><th>Max</th><th>Context</th></tr>
+    ${readings.map(r => {
+      const color = getColor(r.db);
+      return `<tr>
+        <td>${r.id}</td>
+        <td>${r.time}</td>
+        <td>${r.note}</td>
+        <td><span class="db-badge" style="background:${color}">${r.db} dB</span></td>
+        <td>${r.dbSource}</td>
+        <td>${r.lmax} dB</td>
+        <td>${r.comparison}</td>
+      </tr>`;
+    }).join('')}
+  </table>
+
+  <h2>Classification</h2>
+  <p>All readings fall within the <strong>Quiet to Moderate</strong> range (50–58 dB), consistent with a peaceful suburban/nature preserve environment. The loudest reading (57.9 dB at Jane Dr) suggests proximity to a road. The quietest (50.1 dB at the vacant lot) indicates minimal ambient noise.</p>
+  <p>For reference: normal conversation is ~60 dB, a library is ~40 dB, and residential guidelines typically recommend &lt;55 dB daytime outdoor noise.</p>
+
+  <div class="footer">Generated by Decibel Walk // Acoustic Field Analysis · ${new Date().toLocaleDateString()}</div>
+  </body></html>`;
+  w.document.write(html);
+  w.document.close();
+  setTimeout(() => w.print(), 500);
+}
+
+function shareLink() {
+  const url = window.location.href;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(() => {
+      alert('Link copied to clipboard!\\n' + url);
+    });
+  } else {
+    prompt('Copy this link:', url);
+  }
+}
+</script>
+</body>
+</html>
